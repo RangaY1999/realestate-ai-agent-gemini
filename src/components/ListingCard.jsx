@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, ExternalLink, Phone, Mail, User } from 'lucide-react'
+import { ChevronDown, ChevronUp, ExternalLink, MapPin, Phone, Mail, User } from 'lucide-react'
+import { getListingOpenHref } from '../utils/listingUtils.js'
 import './ListingCard.css'
 
 function Tag({ children, variant = 'default' }) {
@@ -16,8 +17,22 @@ function DetailCell({ label, value }) {
   )
 }
 
-export default function ListingCard({ listing: l, index }) {
+function stopNavBubble(e) {
+  e.stopPropagation()
+}
+
+export default function ListingCard({ listing: l, index, cardNumber }) {
   const [expanded, setExpanded] = useState(index === 0)
+  const { href: openHref, mode: linkMode } = getListingOpenHref(l)
+  const rank = cardNumber ?? index + 1
+  const mapQuery =
+    l.location && l.location !== 'N/A'
+      ? l.location
+      : [l.title, l.source_name].filter(Boolean).join(' ')
+  const mapUrl =
+    mapQuery && mapQuery.trim()
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`
+      : null
 
   const details = [
     { label: 'Area', value: l.area_sqft ? l.area_sqft + ' sq ft' : null },
@@ -35,9 +50,9 @@ export default function ListingCard({ listing: l, index }) {
       <div className="card-top" onClick={() => setExpanded(e => !e)} role="button" tabIndex={0}
         onKeyDown={e => e.key === 'Enter' && setExpanded(x => !x)}>
         <div className="card-top-left">
-          <div className="card-index">#{index + 1}</div>
+          <div className="card-index">#{rank}</div>
           <div>
-            <div className="card-title">{l.title || `Property ${index + 1}`}</div>
+            <div className="card-title">{l.title || `Property ${rank}`}</div>
             <div className="card-location">{l.location}</div>
           </div>
         </div>
@@ -51,7 +66,38 @@ export default function ListingCard({ listing: l, index }) {
         {l.type && <Tag variant="default">{l.type}</Tag>}
         {l.bedrooms && l.bedrooms !== 'N/A' && <Tag variant="gold">{l.bedrooms}</Tag>}
         {l.furnishing && l.furnishing !== 'N/A' && <Tag variant="default">{l.furnishing}</Tag>}
-        {l.source_name && l.source_name !== 'N/A' && <Tag variant="sage">{l.source_name}</Tag>}
+        {l.source_name && l.source_name !== 'N/A' && (
+          openHref ? (
+            <a
+              className="tag-link"
+              href={openHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={stopNavBubble}
+              aria-label={
+                linkMode === 'direct'
+                  ? `Open listing on ${l.source_name}`
+                  : `Search for this listing (${l.source_name})`
+              }
+            >
+              <Tag variant="sage">{l.source_name}</Tag>
+            </a>
+          ) : (
+            <Tag variant="sage">{l.source_name}</Tag>
+          )
+        )}
+        {mapUrl && (
+          <a
+            className="map-icon-link"
+            href={mapUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={stopNavBubble}
+            aria-label="Open property location in Google Maps"
+          >
+            <MapPin size={13} />
+          </a>
+        )}
       </div>
 
       {expanded && (
@@ -113,21 +159,27 @@ export default function ListingCard({ listing: l, index }) {
               </div>
             )}
             {l.contact_phone && l.contact_phone !== 'N/A' && (
-              <a className="contact-item contact-link" href={`tel:${l.contact_phone}`}>
+              <a className="contact-item contact-link" href={`tel:${l.contact_phone}`} onClick={stopNavBubble}>
                 <Phone size={13} />
                 <span>{l.contact_phone}</span>
               </a>
             )}
             {l.contact_email && l.contact_email !== 'N/A' && (
-              <a className="contact-item contact-link" href={`mailto:${l.contact_email}`}>
+              <a className="contact-item contact-link" href={`mailto:${l.contact_email}`} onClick={stopNavBubble}>
                 <Mail size={13} />
                 <span>{l.contact_email}</span>
               </a>
             )}
-            {l.source_url && l.source_url !== 'N/A' && (
-              <a className="contact-item contact-link view-link" href={l.source_url} target="_blank" rel="noreferrer">
+            {openHref && (
+              <a
+                className="contact-item contact-link view-link"
+                href={openHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={stopNavBubble}
+              >
                 <ExternalLink size={13} />
-                <span>View listing</span>
+                <span>{linkMode === 'direct' ? 'View listing' : 'Open in browser'}</span>
               </a>
             )}
           </div>

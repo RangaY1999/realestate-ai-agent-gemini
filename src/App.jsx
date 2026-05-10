@@ -14,7 +14,61 @@ const MODELS = [
   'gemini-2.5-pro',
 ]
 
-async function callGemini(prompt, modelIndex = 0) {
+function getTextFromGeminiResponse(data) {
+  return data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || ''
+}
+
+function extractJsonBlock(text) {
+  const cleaned = text
+    .replace(/```json|```/gi, '')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .trim()
+
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start === -1 || end === -1 || end <= start) return null
+  return cleaned.slice(start, end + 1)
+}
+
+function parseJsonWithRepairs(text) {
+  const jsonBlock = extractJsonBlock(text)
+  if (!jsonBlock) {
+    throw new Error('Could not parse the agent response. Please try again.')
+  }
+
+  try {
+    return JSON.parse(jsonBlock)
+  } catch {
+    const repaired = jsonBlock
+      .replace(/,\s*([}\]])/g, '$1')
+      .replace(/[\u0000-\u001F]/g, c => (c === '\n' || c === '\r' || c === '\t' ? c : ' '))
+    return JSON.parse(repaired)
+  }
+}
+
+async function repairJsonWithGemini(rawText) {
+  const repairPrompt = `Convert the following content into a valid JSON object.
+Rules:
+- Return ONLY valid JSON
+- Keep the same schema and values as much as possible
+- Fix invalid quotes, commas, and malformed strings
+- Do not add markdown
+
+CONTENT:
+${rawText}`
+
+  const repairedData = await callGemini(repairPrompt, 0, { useSearch: false, temperature: 0 })
+  const repairedText = getTextFromGeminiResponse(repairedData)
+  return parseJsonWithRepairs(repairedText)
+}
+
+async function callGemini(prompt, modelIndex = 0, options = {}) {
+  const {
+    useSearch = true,
+    temperature = 0.4,
+    maxOutputTokens = 8192,
+  } = options
   if (modelIndex >= MODELS.length) {
     throw new Error('All Gemini models quota exceeded. Please wait a few minutes and try again, or add billing at aistudio.google.com.')
   }
@@ -25,13 +79,13 @@ async function callGemini(prompt, modelIndex = 0) {
   const body = {
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.4,
-      maxOutputTokens: 8192,
+      temperature,
+      maxOutputTokens,
     },
   }
 
   // Ground with Google Search on the primary fast model (google_search_retrieval is deprecated)
-  if (model === 'gemini-2.5-flash') {
+  if (useSearch && model === 'gemini-2.5-flash') {
     body.tools = [{ google_search: {} }]
   }
 
@@ -105,7 +159,7 @@ Respond ONLY with a valid JSON object — absolutely no markdown, no backticks, 
       "title": "Specific property name or project",
       "price": "Exact price or rent with currency symbol",
       "price_per_sqft": "Price per sq ft or N/A",
-      "location": "Specific street/area/locality",
+      "location": "Specific street/area/locality (never leave empty; infer from source listing/project and web context if needed)",
       "type": "Apartment / Villa / Plot / Office etc.",
       "bedrooms": "e.g. 3 BHK or N/A",
       "bathrooms": "Number or N/A",
@@ -128,26 +182,27 @@ Respond ONLY with a valid JSON object — absolutely no markdown, no backticks, 
     }
   ]
 }
-Return 4 to 6 listings MAXIMUM. Each listing must be as detailed as possible. Generate realistic representative listings based on your knowledge of that real estate market if live data is unavailable.`
+Return as many distinct listings as you can, ideally 18 to 24 (hard cap 24). Each listing must be as detailed as possible. Prefer verifiable search snippets when available.
+CRITICAL for source_url: Use a full absolute URL starting with https:// copied from the listing page when search provides one. If you cannot provide a real URL, set source_url to "N/A" — never invent domains or paths.
+Generate realistic representative listings based on your knowledge of that real estate market only when live listing URLs are unavailable.
+If a source listing does not explicitly provide location, infer the best available locality using source context and web knowledge, and fill "location" with a Google Maps-searchable location string.`
 
     try {
-      const data = await callGemini(prompt)
+      const data = await callGemini(prompt, 0, { maxOutputTokens: 16384 })
 
       setPhase('summarizing')
 
       const usedModel = data.modelVersion || MODELS[0]
       setModelUsed(usedModel)
 
-      const rawText = data.candidates?.[0]?.content?.parts
-        ?.map(p => p.text || '')
-        .join('') || ''
+      const rawText = getTextFromGeminiResponse(data)
 
-      // Strip markdown fences if present
-      const cleaned = rawText.replace(/```json|```/g, '').trim()
-      const match = cleaned.match(/\{[\s\S]*\}/)
-      if (!match) throw new Error('Could not parse the agent response. Please try again.')
-
-      const parsed = JSON.parse(match[0])
+      let parsed = null
+      try {
+        parsed = parseJsonWithRepairs(rawText)
+      } catch {
+        parsed = await repairJsonWithGemini(rawText)
+      }
       setPhase('listing')
 
       setTimeout(() => {

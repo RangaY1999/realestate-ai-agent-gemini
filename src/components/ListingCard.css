@@ -91,6 +91,16 @@
   border: 1px solid transparent;
 }
 
+.tag-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tag-link:focus-visible .tag {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
 .tag-default {
   background: var(--cream-dark);
   color: var(--ink-soft);
@@ -112,6 +122,30 @@
 .tag-ink {
   background: var(--ink);
   color: var(--cream);
+}
+
+.map-icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--ink-muted);
+  text-decoration: none;
+  transition: all 0.15s;
+}
+
+.map-icon-link:hover {
+  color: var(--gold);
+  border-color: rgba(196,154,60,0.5);
+  background: var(--gold-pale);
+}
+
+.map-icon-link:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
 }
 
 .card-body {
